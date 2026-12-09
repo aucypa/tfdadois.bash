@@ -1,0 +1,149 @@
+#!/bin/bash
+
+# 4 - ханойская башня
+
+# в массивах первый элемент находится снизу, последний является вершиной
+a=(8 7 6 5 4 3 2 1)
+b=()
+c=()
+goal="${a[*]}"
+step=1
+
+# при прерывании ввода напоминаем команду выхода и продолжаем игру
+interrupted=0
+reading=0
+trap 'interrupted=1; echo; echo "для выхода введите q в любом регистре"; if ((reading == 1)); then echo -n "ход № ${step} (откуда, куда): "; fi' INT
+
+while :; do
+    echo
+
+    # выводим восемь строк, располагая вершину выше остальных элементов
+    row=0
+    while ((row < 8)); do
+        index=$((7 - row))
+        left=' '
+        middle=' '
+        right=' '
+
+        if ((index < ${#a[@]})); then
+            left=${a[index]}
+        fi
+        if ((index < ${#b[@]})); then
+            middle=${b[index]}
+        fi
+        if ((index < ${#c[@]})); then
+            right=${c[index]}
+        fi
+
+        echo "|${left}|   |${middle}|   |${right}|"
+        row=$((row + 1))
+    done
+    echo "+-+   +-+   +-+"
+    echo " A     B     C"
+    echo
+
+    # проверяем полное совпадение второго или третьего стека с исходной башней
+    if [[ "${b[*]}" == "$goal" || "${c[*]}" == "$goal" ]]; then
+        echo "вы победили, выполнено ходов: $((step - 1))"
+        exit 0
+    fi
+
+    # команда чтения разделяет имена стеков по пробелам
+    interrupted=0
+    reading=1
+    if read -r -p "ход № ${step} (откуда, куда): " first second extra; then
+        reading=0
+    else
+        reading=0
+        if ((interrupted == 1)); then
+            continue
+        fi
+
+        echo
+        echo "ввод завершён"
+        exit 1
+    fi
+
+    if [[ -n "$extra" ]]; then
+        echo "ошибка: введите имена двух стеков или q"
+        continue
+    fi
+
+    # если пробела нет, разделяем две буквы через раскрытие параметра
+    if [[ -z "$second" ]]; then
+        case "$first" in
+            q|Q)
+                echo "игра завершена"
+                exit 1
+                ;;
+            [AaBbCc][AaBbCc])
+                second=${first:1:1}
+                first=${first:0:1}
+                ;;
+            *)
+                echo "ошибка: введите имена двух стеков или q"
+                continue
+                ;;
+        esac
+    fi
+
+    # выбираем отправителя и сохраняем его содержимое во временный массив
+    case "$first" in
+        A|a) from=a; source=("${a[@]}") ;;
+        B|b) from=b; source=("${b[@]}") ;;
+        C|c) from=c; source=("${c[@]}") ;;
+        *)
+            echo "ошибка: введите имена двух стеков или q"
+            continue
+            ;;
+    esac
+
+    # выбираем получателя и сохраняем его содержимое во временный массив
+    case "$second" in
+        A|a) to=a; target=("${a[@]}") ;;
+        B|b) to=b; target=("${b[@]}") ;;
+        C|c) to=c; target=("${c[@]}") ;;
+        *)
+            echo "ошибка: введите имена двух стеков или q"
+            continue
+            ;;
+    esac
+
+    if [[ "$from" == "$to" ]]; then
+        echo "ошибка: выберите разные стеки"
+        continue
+    fi
+
+    if ((${#source[@]} == 0)); then
+        echo "ошибка: стек-отправитель пуст"
+        continue
+    fi
+
+    # сравниваем вершины до изменения стеков
+    top_index=$((${#source[@]} - 1))
+    disk=${source[top_index]}
+    if ((${#target[@]} > 0)); then
+        target_index=$((${#target[@]} - 1))
+        if ((disk > target[target_index])); then
+            echo "такое перемещение запрещено: нельзя класть большее число на меньшее"
+            continue
+        fi
+    fi
+
+    # срез удаляет вершину отправителя, добавление помещает её на вершину получателя
+    source=("${source[@]:0:top_index}")
+    target+=("$disk")
+
+    case "$from" in
+        a) a=("${source[@]}") ;;
+        b) b=("${source[@]}") ;;
+        c) c=("${source[@]}") ;;
+    esac
+    case "$to" in
+        a) a=("${target[@]}") ;;
+        b) b=("${target[@]}") ;;
+        c) c=("${target[@]}") ;;
+    esac
+
+    step=$((step + 1))
+done
