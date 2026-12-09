@@ -1,0 +1,100 @@
+#!/bin/bash
+
+# 9 - добавление строки в начало текстового файла
+
+# используем один позиционный аргумент
+args=("$@")
+if ((${#args[@]} != 1)); then
+    echo "ошибка: используйте addline каталог" >&2
+    exit 1
+fi
+
+directory=${args[0]}
+if [[ ! -d "$directory" ]]; then
+    echo "ошибка: указанный путь не является каталогом" >&2
+    exit 1
+fi
+if [[ ! -r "$directory" || ! -x "$directory" ]]; then
+    echo "ошибка: нет доступа к каталогу" >&2
+    exit 1
+fi
+
+# получаем логин процесса и текущую дату в требуемом формате
+if ! user_name=$(whoami); then
+    echo "ошибка: не удалось определить логин пользователя" >&2
+    exit 1
+fi
+if ! today=$(date +%F); then
+    echo "ошибка: не удалось определить текущую дату" >&2
+    exit 1
+fi
+if [[ -z "$user_name" || -z "$today" ]]; then
+    echo "ошибка: логин пользователя или дата не определены" >&2
+    exit 1
+fi
+header="Approved ${user_name} ${today}"
+
+case "$directory" in
+    /*) ;;
+    *) directory="${PWD%/}/${directory}" ;;
+esac
+processed=()
+updated=0
+failed=0
+
+# обязательные for in и раскрытие имён файлов, без обхода вложенных папок
+for file in "${directory%/}"/*.txt "${directory%/}"/.*.txt "${directory%/}"/.txt; do
+    if [[ ! -f "$file" || -L "$file" ]]; then
+        continue
+    fi
+
+    # один физический файл с несколькими жёсткими ссылками изменяем один раз
+    already=0
+    for previous in "${processed[@]}"; do
+        if [[ "$file" -ef "$previous" ]]; then
+            already=1
+            break
+        fi
+    done
+    if ((already == 1)); then
+        continue
+    fi
+
+    if [[ ! -r "$file" || ! -w "$file" ]]; then
+        echo "ошибка: файл недоступен для чтения или записи: ${file}" >&2
+        failed=$((failed + 1))
+        continue
+    fi
+
+    # читаем текст до конца, сохраняя пробелы, обратные косые черты и переводы строк
+    content=''
+    if IFS= read -r -d '' content < "$file"; then
+        echo "ошибка: файл содержит нулевой байт, ожидается обычный текст: ${file}" >&2
+        failed=$((failed + 1))
+        continue
+    else
+        status=$?
+        if ((status != 1)); then
+            echo "ошибка чтения файла: ${file}" >&2
+            failed=$((failed + 1))
+            continue
+        fi
+    fi
+
+    # добавляем одну строку и исходный текст без дополнительного перевода строки
+    if echo -n -E "${header}
+${content}" > "$file"; then
+        processed+=("$file")
+        updated=$((updated + 1))
+        echo "обновлён файл: ${file}"
+    else
+        echo "ошибка записи файла: ${file}" >&2
+        failed=$((failed + 1))
+    fi
+done
+
+echo "обновлено файлов: ${updated}"
+if ((failed > 0)); then
+    echo "ошибок: ${failed}" >&2
+    exit 1
+fi
