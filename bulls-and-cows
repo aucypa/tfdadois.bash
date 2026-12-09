@@ -1,0 +1,120 @@
+#!/bin/bash
+
+# 2 — быки и коровы
+
+# при прерывании ввода напоминаем команду выхода и продолжаем игру
+interrupted=0
+reading=0
+trap 'interrupted=1; echo; echo "для выхода введите q в любом регистре"; if ((reading == 1)); then echo -n "попытка ${step}: "; fi' INT
+
+# выбираем четыре разные цифры, первая цифра не может быть нулём
+secret=''
+while ((${#secret} < 4)); do
+    digit=${RANDOM: -1}
+
+    if [[ -z "$secret" && "$digit" == 0 ]]; then
+        continue
+    fi
+
+    case "$secret" in
+        *"$digit"*) continue ;;
+    esac
+
+    secret="${secret}${digit}"
+done
+
+step=1
+history=()
+
+echo "я загадал четырёхзначное число с неповторяющимися цифрами"
+echo "попробуйте угадать число, первая цифра не должна быть нулём"
+echo "для выхода введите q в любом регистре"
+echo
+
+while :; do
+    # отличаем прерывание ввода от закрытия входного потока
+    interrupted=0
+    reading=1
+    if IFS= read -r -p "попытка ${step}: " answer; then
+        reading=0
+    else
+        reading=0
+        if ((interrupted == 1)); then
+            continue
+        fi
+
+        echo
+        echo "ввод завершён"
+        exit 1
+    fi
+
+    # принимаем команду выхода или ровно четыре цифры без нуля в начале
+    case "$answer" in
+        q|Q)
+            echo "игра завершена"
+            exit 1
+            ;;
+        [1-9][0-9][0-9][0-9]) ;;
+        *)
+            echo "ошибка: введите четырёхзначное число с разными цифрами"
+            continue
+            ;;
+    esac
+
+    # проверяем, что в ответе нет повторяющихся цифр
+    seen=''
+    unique=1
+    i=0
+    while ((i < 4)); do
+        digit=${answer:i:1}
+        case "$seen" in
+            *"$digit"*)
+                unique=0
+                break
+                ;;
+        esac
+        seen="${seen}${digit}"
+        i=$((i + 1))
+    done
+
+    if ((unique == 0)); then
+        echo "ошибка: цифры не должны повторяться"
+        continue
+    fi
+
+    # подсчитываем быков и коров без двойного учёта одной цифры
+    bulls=0
+    cows=0
+    i=0
+    while ((i < 4)); do
+        digit=${answer:i:1}
+        if [[ "$digit" == "${secret:i:1}" ]]; then
+            bulls=$((bulls + 1))
+        else
+            case "$secret" in
+                *"$digit"*) cows=$((cows + 1)) ;;
+            esac
+        fi
+        i=$((i + 1))
+    done
+
+    echo "коров - ${cows}, быков - ${bulls}"
+
+    # сохраняем текущую попытку и выводим всю историю ходов
+    history+=("${step}. ${answer} (коров - ${cows}, быков - ${bulls})")
+    echo
+    echo "история ходов:"
+    i=0
+    while ((i < ${#history[@]})); do
+        echo "${history[i]}"
+        i=$((i + 1))
+    done
+
+    if ((bulls == 4)); then
+        echo "вы угадали загаданное число"
+        exit 0
+    fi
+
+    step=$((step + 1))
+    echo
+done
