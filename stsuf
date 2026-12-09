@@ -1,0 +1,108 @@
+#!/bin/bash
+
+# 8 - статистика по суффиксам имён файлов
+
+# используем один позиционный аргумент
+args=("$@")
+if ((${#args[@]} != 1)); then
+    echo "ошибка: используйте stsuf каталог" >&2
+    exit 1
+fi
+
+directory=${args[0]}
+if [[ ! -d "$directory" ]]; then
+    echo "ошибка: указанный путь не является каталогом" >&2
+    exit 1
+fi
+
+case "$directory" in
+    /*) ;;
+    *) directory="${PWD%/}/${directory}" ;;
+esac
+
+# обязательный ассоциативный массив связывает суффикс и количество файлов
+declare -A counts=(["no suffix"]=0)
+directories=("$directory")
+failed=0
+
+while ((${#directories[@]} > 0)); do
+    last=$((${#directories[@]} - 1))
+    current=${directories[last]}
+    directories=("${directories[@]:0:last}")
+
+    if [[ ! -r "$current" || ! -x "$current" ]]; then
+        echo "ошибка: нет доступа к каталогу ${current}" >&2
+        failed=$((failed + 1))
+        continue
+    fi
+
+    # обходим обычные и скрытые имена, ссылки пропускаем
+    entries=("${current%/}"/* "${current%/}"/.[!.]* "${current%/}"/..?*)
+    i=0
+    while ((i < ${#entries[@]})); do
+        file=${entries[i]}
+        i=$((i + 1))
+
+        if [[ -L "$file" ]]; then
+            continue
+        fi
+        if [[ -d "$file" ]]; then
+            directories+=("$file")
+            continue
+        fi
+        if [[ ! -f "$file" ]]; then
+            continue
+        fi
+
+        # начальная точка имени сама по себе не создаёт суффикс
+        filename=${file##*/}
+        tail=${filename:1}
+        if [[ "$tail" == *.* ]]; then
+            suffix=".${filename##*.}"
+        else
+            suffix='no suffix'
+        fi
+
+        # увеличиваем счётчик без арифметической обработки текста суффикса
+        value=${counts["$suffix"]:-0}
+        counts["$suffix"]=$((value + 1))
+    done
+done
+
+# сортируем ключи по убыванию счётчиков, при равенстве сравниваем сами ключи
+keys=("${!counts[@]}")
+i=0
+while ((i < ${#keys[@]})); do
+    best_index=$i
+    best_key=${keys[i]}
+    best_count=${counts["$best_key"]}
+    j=$((i + 1))
+
+    while ((j < ${#keys[@]})); do
+        key=${keys[j]}
+        value=${counts["$key"]}
+        if ((value > best_count)); then
+            best_index=$j
+            best_key=$key
+            best_count=$value
+        else
+            if ((value == best_count)); then
+                if [[ "$key" < "$best_key" ]]; then
+                    best_index=$j
+                    best_key=$key
+                fi
+            fi
+        fi
+        j=$((j + 1))
+    done
+
+    temporary=${keys[i]}
+    keys[i]=$best_key
+    keys[best_index]=$temporary
+    echo "${best_key}: ${best_count}"
+    i=$((i + 1))
+done
+
+if ((failed > 0)); then
+    exit 1
+fi
