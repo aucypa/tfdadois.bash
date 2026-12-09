@@ -1,0 +1,162 @@
+#!/bin/bash
+
+# 3 - игра в 15
+
+# создаём собранное поле и запоминаем порядок для проверки победы
+board=()
+i=1
+while ((i <= 15)); do
+    board+=("$i")
+    i=$((i + 1))
+done
+board+=(0)
+goal="${board[*]}"
+empty=15
+
+# перемешиваем поле допустимыми ходами, чтобы головоломка была решаемой
+shuffle_count=0
+previous=-1
+while :; do
+    row=$((empty / 4))
+    col=$((empty % 4))
+    neighbors=()
+
+    if ((row > 0)); then
+        neighbors+=("$((empty - 4))")
+    fi
+    if ((row < 3)); then
+        neighbors+=("$((empty + 4))")
+    fi
+    if ((col > 0)); then
+        neighbors+=("$((empty - 1))")
+    fi
+    if ((col < 3)); then
+        neighbors+=("$((empty + 1))")
+    fi
+
+    choice=$((RANDOM % ${#neighbors[@]}))
+    next=${neighbors[choice]}
+    if ((next == previous)); then
+        continue
+    fi
+
+    board[empty]=${board[next]}
+    board[next]=0
+    previous=$empty
+    empty=$next
+    shuffle_count=$((shuffle_count + 1))
+
+    if ((shuffle_count >= 100)); then
+        if [[ "${board[*]}" != "$goal" ]]; then
+            break
+        fi
+    fi
+done
+
+# начинаем игру, считая только допустимые ходы пользователя
+moves=0
+while :; do
+    echo
+    if [[ "${board[*]}" == "$goal" ]]; then
+        echo "вы собрали головоломку, количество ходов: ${moves}"
+    else
+        echo "ход № $((moves + 1))"
+    fi
+    echo
+
+    # выводим четыре строки поля, ноль показываем пустой клеткой
+    echo "+----+----+----+----+"
+    row=0
+    while ((row < 4)); do
+        echo -n "|"
+        col=0
+        while ((col < 4)); do
+            index=$((row * 4 + col))
+            value=${board[index]}
+            if ((value == 0)); then
+                echo -n "    |"
+            else
+                if ((value < 10)); then
+                    echo -n "  ${value} |"
+                else
+                    echo -n " ${value} |"
+                fi
+            fi
+            col=$((col + 1))
+        done
+        echo
+        echo "+----+----+----+----+"
+        row=$((row + 1))
+    done
+
+    if [[ "${board[*]}" == "$goal" ]]; then
+        exit 0
+    fi
+
+    # находим соседние клетки без переходов через границы строк
+    row=$((empty / 4))
+    col=$((empty % 4))
+    neighbors=()
+    if ((row > 0)); then
+        neighbors+=("$((empty - 4))")
+    fi
+    if ((row < 3)); then
+        neighbors+=("$((empty + 4))")
+    fi
+    if ((col > 0)); then
+        neighbors+=("$((empty - 1))")
+    fi
+    if ((col < 3)); then
+        neighbors+=("$((empty + 1))")
+    fi
+
+    echo
+    if IFS= read -r -p "ваш ход (q - выход): " answer; then
+        case "$answer" in
+            q)
+                echo "игра завершена"
+                exit 0
+                ;;
+            [1-9]|1[0-5]) ;;
+            *)
+                echo "ошибка: введите число от 1 до 15 или q"
+                continue
+                ;;
+        esac
+    else
+        echo
+        echo "ввод завершён"
+        exit 1
+    fi
+
+    # ищем выбранную костяшку только среди соседей пустой клетки
+    selected=-1
+    i=0
+    while ((i < ${#neighbors[@]})); do
+        index=${neighbors[i]}
+        if [[ "${board[index]}" == "$answer" ]]; then
+            selected=$index
+            break
+        fi
+        i=$((i + 1))
+    done
+
+    if ((selected == -1)); then
+        echo "неверный ход: невозможно передвинуть костяшку ${answer} на пустую клетку"
+        echo -n "можно выбрать:"
+        i=0
+        while ((i < ${#neighbors[@]})); do
+            index=${neighbors[i]}
+            echo -n " ${board[index]}"
+            i=$((i + 1))
+        done
+        echo
+        continue
+    fi
+
+    # меняем костяшку с пустой клеткой и учитываем успешный ход
+    board[empty]=${board[selected]}
+    board[selected]=0
+    empty=$selected
+    moves=$((moves + 1))
+done
