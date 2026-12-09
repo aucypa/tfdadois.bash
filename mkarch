@@ -1,0 +1,154 @@
+#!/bin/bash
+
+# 5 - самораспаковывающийся архив
+
+# читаем обязательные опции через массив аргументов
+args=("$@")
+directory=''
+name=''
+i=0
+
+while ((i < ${#args[@]})); do
+    case "${args[i]}" in
+        -d|-n)
+            if ((i + 1 >= ${#args[@]})); then
+                echo "ошибка: после ${args[i]} нужно указать значение"
+                exit 1
+            fi
+            case "${args[i]}" in
+                -d) directory=${args[i+1]} ;;
+                -n) name=${args[i+1]} ;;
+            esac
+            i=$((i + 2))
+            ;;
+        *)
+            echo "ошибка: используйте mkarch -d каталог -n имя"
+            exit 1
+            ;;
+    esac
+done
+
+if [[ -z "$directory" || -z "$name" ]]; then
+    echo "ошибка: обязательны опции -d каталог и -n имя"
+    exit 1
+fi
+
+if [[ ! -d "$directory" ]]; then
+    echo "ошибка: каталог для упаковки не существует"
+    exit 1
+fi
+
+case "$name" in
+    .|..|*/*)
+        echo "ошибка: укажите имя архива без пути к каталогу"
+        exit 1
+        ;;
+esac
+
+archive="./${name}"
+if [[ -e "$archive" || -L "$archive" ]]; then
+    echo "ошибка: файл с таким именем уже существует"
+    exit 1
+fi
+
+# получаем сжатый архив в base64 до создания итогового файла
+# это позволяет упаковать текущую папку без включения нового архива в себя
+if ! payload=$(
+    tar -czf - --directory="$directory" . | base64
+    statuses=("${PIPESTATUS[@]}")
+    if ((statuses[0] != 0 || statuses[1] != 0)); then
+        exit 1
+    fi
+); then
+    echo "ошибка: не удалось упаковать каталог"
+    exit 1
+fi
+
+# кавычки у маркера сохраняют переменные будущего скрипта без подстановки
+if ! cat > "$archive" <<'script_header'
+#!/bin/bash
+
+# самораспаковывающийся архив
+
+# без опций распаковываем в текущую папку
+args=("$@")
+output='.'
+i=0
+while ((i < ${#args[@]})); do
+    case "${args[i]}" in
+        -o)
+            if ((i + 1 >= ${#args[@]})); then
+                echo "ошибка: после -o нужно указать каталог"
+                exit 1
+            fi
+            output=${args[i+1]}
+            i=$((i + 2))
+            ;;
+        *)
+            echo "ошибка: допустима только опция -o каталог"
+            exit 1
+            ;;
+    esac
+done
+
+if [[ -z "$output" ]]; then
+    echo "ошибка: путь распаковки не должен быть пустым"
+    exit 1
+fi
+
+if [[ -e "$output" && ! -d "$output" ]]; then
+    echo "ошибка: путь распаковки не является каталогом"
+    exit 1
+fi
+
+# при необходимости создаём каталог распаковкой пустой папки
+if [[ ! -d "$output" ]]; then
+    tar -cf - --no-recursion . | tar -xf - --one-top-level="$output"
+    statuses=("${PIPESTATUS[@]}")
+    if ((statuses[0] != 0 || statuses[1] != 0)); then
+        echo "ошибка: не удалось подготовить каталог распаковки"
+        exit 1
+    fi
+fi
+
+# декодируем данные и распаковываем их в выбранный каталог
+if base64 --decode <<'archive_data' | tar -xzf - --no-overwrite-dir --directory="$output"
+script_header
+then
+    echo "ошибка: не удалось записать код распаковки"
+    exit 1
+fi
+
+# добавляем закодированный архив между маркерами here document
+if ! echo "$payload" >> "$archive"; then
+    echo "ошибка: не удалось записать данные архива"
+    exit 1
+fi
+
+if ! cat >> "$archive" <<'script_footer'
+archive_data
+then
+    statuses=("${PIPESTATUS[@]}")
+    if ((statuses[0] != 0 || statuses[1] != 0)); then
+        echo "ошибка: не удалось распаковать архив"
+        exit 1
+    fi
+    echo "архив распакован в каталог: ${output}"
+    exit 0
+else
+    echo "ошибка: не удалось распаковать архив"
+    exit 1
+fi
+script_footer
+then
+    echo "ошибка: не удалось завершить запись скрипта"
+    exit 1
+fi
+
+# назначаем право исполнения владельцу, группе и остальным пользователям
+if ! chmod a+x "$archive"; then
+    echo "ошибка: не удалось назначить право исполнения"
+    exit 1
+fi
+
+echo "создан самораспаковывающийся архив: ${name}"
