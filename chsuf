@@ -1,0 +1,129 @@
+#!/bin/bash
+
+# 7 - изменение суффикса в именах файлов
+
+# используем три позиционных аргумента
+args=("$@")
+if ((${#args[@]} != 3)); then
+    echo "ошибка: используйте chsuf каталог старый_суффикс новый_суффикс" >&2
+    exit 1
+fi
+
+directory=${args[0]}
+old_suffix=${args[1]}
+new_suffix=${args[2]}
+
+if [[ ! -d "$directory" ]]; then
+    echo "ошибка: указанный путь не является каталогом" >&2
+    exit 1
+fi
+
+# суффикс начинается с точки, других точек и разделителей пути в нём нет
+suffixes=("$old_suffix" "$new_suffix")
+i=0
+while ((i < ${#suffixes[@]})); do
+    suffix=${suffixes[i]}
+    case "$suffix" in
+        .*)
+            tail=${suffix:1}
+            case "$tail" in
+                *.*|*/*)
+                    echo "ошибка: суффикс не должен содержать вторую точку или разделитель пути" >&2
+                    exit 1
+                    ;;
+            esac
+            ;;
+        *)
+            echo "ошибка: суффикс должен начинаться с точки" >&2
+            exit 1
+            ;;
+    esac
+    i=$((i + 1))
+done
+
+if [[ "$old_suffix" == "$new_suffix" ]]; then
+    echo "суффиксы совпадают, переименование не требуется"
+    exit 0
+fi
+
+# дополняем относительный путь и создаём стек каталогов для обхода
+case "$directory" in
+    /*) ;;
+    *) directory="${PWD%/}/${directory}" ;;
+esac
+directories=("$directory")
+renamed=0
+failed=0
+
+while ((${#directories[@]} > 0)); do
+    last=$((${#directories[@]} - 1))
+    current=${directories[last]}
+    directories=("${directories[@]:0:last}")
+
+    if [[ ! -r "$current" || ! -x "$current" ]]; then
+        echo "ошибка: нет доступа к каталогу ${current}" >&2
+        failed=$((failed + 1))
+        continue
+    fi
+
+    # включаем обычные и скрытые имена, ссылки не обходим
+    entries=("${current%/}"/* "${current%/}"/.[!.]* "${current%/}"/..?*)
+    i=0
+    while ((i < ${#entries[@]})); do
+        file=${entries[i]}
+        i=$((i + 1))
+
+        if [[ -L "$file" ]]; then
+            continue
+        fi
+        if [[ -d "$file" ]]; then
+            directories+=("$file")
+            continue
+        fi
+        if [[ ! -f "$file" ]]; then
+            continue
+        fi
+
+        filename=${file##*/}
+        tail=${filename:1}
+        if [[ "$tail" != *.* ]]; then
+            continue
+        fi
+
+        suffix=".${filename##*.}"
+        if [[ "$suffix" != "$old_suffix" ]]; then
+            continue
+        fi
+
+        # обязательное раскрытие параметра с заменой только в конце имени
+        new_name=${filename/%"$old_suffix"/"$new_suffix"}
+        parent=${file%/*}
+        target="${parent}/${new_name}"
+
+        if [[ -e "$target" || -L "$target" ]]; then
+            echo "ошибка: имя назначения уже занято: ${target}" >&2
+            failed=$((failed + 1))
+            continue
+        fi
+
+        # переименовываем файл без перезаписи существующего назначения
+        if mv --no-clobber --no-target-directory -- "$file" "$target"; then
+            if [[ -e "$file" || -L "$file" ]]; then
+                echo "ошибка: файл не был переименован: ${file}" >&2
+                failed=$((failed + 1))
+            else
+                echo "${file} -> ${target}"
+                renamed=$((renamed + 1))
+            fi
+        else
+            echo "ошибка переименования: ${file}" >&2
+            failed=$((failed + 1))
+        fi
+    done
+done
+
+echo "переименовано файлов: ${renamed}"
+if ((failed > 0)); then
+    echo "ошибок: ${failed}" >&2
+    exit 1
+fi
