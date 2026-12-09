@@ -1,0 +1,62 @@
+#!/bin/bash
+
+#1. экстрасенс
+RED='\e[31m'
+GREEN='\e[32m'
+RESET='\e[0m'
+
+total=0
+hits=0
+history=()
+
+while :; do
+    # число не меняется при повторном вводе после ошибки
+    number=${RANDOM: -1}
+    echo
+    echo "Step: $((total + 1))"
+
+    while :; do
+        # настройки read сохраняют пробелы и обратные косые черты для проверки
+        if IFS= read -r -p "Please enter number from 0 to 9 (q - quit): " answer; then
+            case "$answer" in
+                [0-9])
+                    break
+                    ;;
+                q)
+                    echo "Bye!"
+                    exit 0
+                    ;;
+                *)
+                    echo "Invalid input. Enter one digit from 0 to 9 or q."
+                    ;;
+            esac
+        else
+            echo
+            echo "Bye!"
+            exit 0
+        fi
+    done
+
+    total=$((total + 1))
+    if [[ "$answer" == "$number" ]]; then
+        hits=$((hits + 1))
+        color=$GREEN
+        echo "Hit! My number: ${number}"
+    else
+        color=$RED
+        echo "Miss! My number: ${number}"
+    fi
+
+    # проценты целые, как в примерах из задания; в сумме дают 100
+    let hit_percent=hits*100/total
+    let miss_percent=100-hit_percent
+    echo "Hit: ${hit_percent}% Miss: ${miss_percent}%"
+
+    # храним загаданное число вместе с цветом результата попытки
+    history+=("${color}${number}${RESET}")
+    if ((${#history[@]} > 10)); then
+        history=("${history[@]: -10}")
+    fi
+
+    echo -e "Numbers: ${history[@]}"
+done
